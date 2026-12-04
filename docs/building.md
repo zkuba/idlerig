@@ -2,9 +2,10 @@
 
 ## Requirements
 
-- Windows 10/11 x64 (IdleRig runs elsewhere too, but activity detection is Windows-only)
+- Windows 10/11 x64 or Linux x86-64 (activity detection exists for both)
 - Python 3.10 or newer
-- For the `.exe`: a C compiler. Nuitka downloads MinGW automatically if none is found.
+- For the Windows `.exe`: a C compiler. Nuitka downloads MinGW automatically if none is found.
+- For the Linux binary: `gcc` and `patchelf` (`sudo apt install build-essential patchelf`).
 
 ## Set up
 
@@ -51,7 +52,12 @@ Check activity detection on your machine (lock the screen with `Win+L` while it 
 | `tests/test_rotator.py` | Dev-fee schedule table, alternation, share guarantee, worker name |
 | `tests/test_xmrig.py` | Real child process (`fake_xmrig.py`): live thread/pool changes, API failure → restart, unconfirmed change → restart, pause/resume, watchdog and back-off |
 | `tests/test_web.py` | Auth (401/403), status, control actions, incremental logs, downloads |
-| `tests/test_cli.py` | Options, legacy flags, placeholder wallet, XMRig discovery |
+| `tests/test_cli.py` | Options, legacy flags, priority command line > settings file > defaults, XMRig discovery |
+| `tests/test_config.py` | Settings file: round trip, broken files, per-user directories |
+| `tests/test_fetch.py` | XMRig download against a local fake GitHub: SHA-256 checks, unsafe archives, antivirus-blocked files |
+| `tests/test_onboarding.py` | The setup wizard through the real web server, with a fake XMRig |
+| `tests/test_update.py` | Update check, download, file swap and rollback, `/api/update` |
+| `tests/test_activity_linux.py` | Linux idle/lock sources with simulated X11, Mutter and logind; XMRig dies with its parent (Linux only) |
 
 `fake_xmrig.py` can simulate failures with environment variables:
 
@@ -69,20 +75,38 @@ The script:
 1. reads the version from `idlerig/__init__.py`;
 2. runs the tests and stops if any fail;
 3. generates `build\idlerig.ico` from `idlerig/icon.py`;
-4. builds `dist\IdleRig-<version>.exe` with Nuitka: one file, no console window, with that icon
-   and the web UI embedded;
+4. builds `dist\IdleRig-<version>-win-x64.exe` with Nuitka: one file, no console window, with that
+   icon and the web UI embedded;
 5. optionally signs it (`-PfxPath cert.pfx -PfxPassword (Read-Host -AsSecureString)`);
-6. writes `dist\CHECKSUMS.txt` (SHA-256).
+6. writes `dist\SHA256SUMS`.
 
 A first build takes several minutes. Later builds are faster thanks to Nuitka's cache.
+
+## Build the Linux binary
+
+```bash
+./build.sh
+```
+
+Same steps, producing `dist/IdleRig-<version>-linux-x64` and `dist/SHA256SUMS`. The binary needs at
+least the glibc it was built with, so build on the oldest system you want to support (CI uses
+Ubuntu 22.04).
+
+The file names are not cosmetic: the self-update in `idlerig/update.py` looks for exactly
+`IdleRig-<version>-win-x64.exe` or `IdleRig-<version>-linux-x64` plus `SHA256SUMS` in the latest
+release.
 
 ## Releasing
 
 1. Bump `__version__` in `idlerig/__init__.py` (the only place the version lives).
-2. Add a section to `CHANGELOG.md`.
-3. `.\build.ps1`
-4. Tag `vX.Y.Z` and attach the `.exe`, `CHECKSUMS.txt` and both `.bat.example` files to the
-   GitHub release.
+2. Add a section to `CHANGELOG.md` and merge to `main`.
+3. Push the tag `vX.Y.Z`. [`.github/workflows/build.yml`](../.github/workflows/build.yml) then runs the
+   tests on Windows and Linux, builds both binaries, attests their build provenance, merges the
+   checksums and creates a **draft** release.
+4. Download the artifacts from the draft and try them. Publish the draft when they work.
+   Attach the `.bat.example` files by hand if you want them on the release page.
+
+Until step 4 nothing is public, and users' IdleRig does not see the new version.
 
 ## Code layout
 

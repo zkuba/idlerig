@@ -29,7 +29,9 @@ def test_ico_contains_all_sizes(tmp_path):
 
 
 def test_tray_status_text():
-    pytest.importorskip("pystray")
+    from idlerig import tray
+    if not tray.available():  # e.g. headless Linux CI: pystray cannot pick a backend
+        pytest.skip("pystray is not usable here")
     from idlerig.tray import Tray
 
     class Miner:
@@ -54,3 +56,18 @@ def test_tray_status_text():
     assert t._key() == "dev" and t.status_text().startswith("Dev-fee slice")
     Services.miner.running = False
     assert t._key() == "off" and t.status_text() == "Stopped (idle)"
+
+
+def test_tray_before_setup_has_no_miner():
+    from idlerig import tray
+    if not tray.available():
+        pytest.skip("pystray is not usable here")
+
+    class Services:
+        miner = None
+        governor = None
+        rotator = None
+
+    t = tray.Tray(Services(), "http://127.0.0.1/", on_exit=lambda: None)
+    assert t._key() == "off" and "Setup needed" in t.status_text()
+    assert t._hashrate() is None

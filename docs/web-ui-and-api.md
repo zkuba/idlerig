@@ -15,6 +15,19 @@ Without the tray:
 - without it, copy the `Web UI access: http://127.0.0.1:5515/#token=…` line from
   `logs/idlerig.log`.
 
+## Setup page
+
+Until IdleRig has a wallet and XMRig, the UI shows a setup page instead of the dashboard:
+
+1. your Monero address, checked as you type;
+2. XMRig: a **Download XMRig** button (progress bar, SHA-256 checked) with the antivirus note;
+3. a CPU level (Light / Balanced / Maximum) and *Start IdleRig when I log in*.
+
+**Start mining** saves the settings (see [configuration](configuration.md#settings-file)) and starts
+mining, and the page turns into the dashboard. The dev fee is stated next to the button.
+
+When a newer IdleRig exists, a banner on top offers **Update now**.
+
 ## What the UI shows
 
 | Card | Content |
@@ -55,7 +68,9 @@ X-Auth-Token: <token>
 
 ```json
 {
-  "version": "0.3.0",
+  "version": "0.4.0",
+  "setup_required": false,
+  "update": {"available": false, "current": "0.4.0", "version": null, "can_apply": false, "status": "idle"},
   "miner": {
     "running": true, "paused": false, "pid": 1234, "threads": 4, "uptime": 812, "restarts": 0,
     "hashrate": 2150.4, "shares": {"accepted": 12, "rejected": 0, "total": 12},
@@ -63,7 +78,8 @@ X-Auth-Token: <token>
   },
   "activity": {
     "state": "idle", "idle_seconds": 245, "locked": false, "threads_spec": "25%,50%,75%",
-    "idle_after": 120.0, "away_after": 900.0, "debounce": 10.0, "cpu_count": 16
+    "idle_after": 120.0, "away_after": 900.0, "debounce": 10.0, "cpu_count": 16,
+    "detection": "Windows input and desktop APIs"
   },
   "user": {"pool": "pool.supportxmr.com:3333", "wallet": "4…", "worker": "MYPC"},
   "dev_fee": {
@@ -82,6 +98,8 @@ Field notes:
   wallet. `user.*` is always your own configuration.
 - `hashrate` is in H/s (most recent of XMRig's 10 s / 60 s / 15 min averages), or `null`.
 - `state` is `active`, `idle`, `away` or `null` (during start-up).
+- `activity.detection` names where the idle time comes from; `null` means none works on this
+  system, so the state never leaves `active`.
 
 ### `GET /api/logs?since=<offset>`
 
@@ -115,7 +133,24 @@ Responses are `{"ok": true, …}` or `{"ok": false, "error": "…"}`. Status cod
 
 - `400`: invalid input;
 - `401`: missing or wrong token;
-- `403`: foreign `Host` header.
+- `403`: foreign `Host` header;
+- `409`: setup is not finished yet (control), or already finished (setup).
+
+### Setup and update
+
+Before the setup is finished, `GET /api/status` returns only
+`{"version", "setup_required": true, "setup": {...}, "update": ...}`. `setup` has `needs_wallet`,
+`needs_xmrig`, `presets`, `download` (`status` is `idle`, `running`, `done` or `error`, with
+`done`/`total` bytes and a `message`), `xmrig_dir` and `platform`.
+
+| Request | Effect |
+|---|---|
+| `POST /api/setup/xmrig` | Start downloading XMRig in the background; follow `setup.download` in the status |
+| `POST /api/setup` with `{"wallet": "4…", "preset": "light" \| "balanced" \| "max", "autostart": true}` | Validate, save the settings, start mining. `"threads": "2,4,8"` can replace `preset`. |
+| `POST /api/update` | Download, verify and install a newer IdleRig, then restart (`202`). Progress is in `update` of the status. |
+
+`update` in the status: `available`, `current`, `version`, `page`, `can_apply` (false for source and
+pipx installs), `status` (`idle`, `downloading`, `ready`, `error`), `message`, `done`, `total`.
 
 ## Examples
 

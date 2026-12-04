@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-    Builds dist\IdleRig-<version>.exe (single file, no console window) with Nuitka.
+    Builds dist\IdleRig-<version>-win-x64.exe (single file, no console window) with Nuitka.
 
 .EXAMPLE
     .\build.ps1
@@ -20,7 +20,8 @@ Set-Location $PSScriptRoot
 $python = if (Test-Path ".venv\Scripts\python.exe") { ".venv\Scripts\python.exe" } else { "python" }
 $version = & $python -c "import idlerig; print(idlerig.__version__)"
 if ($LASTEXITCODE -ne 0) { throw "Could not read the version from idlerig/__init__.py" }
-$exeName = "IdleRig-$version.exe"
+# The name is part of the update mechanism: update.py looks for exactly this asset.
+$exeName = "IdleRig-$version-win-x64.exe"
 
 Write-Host "Running tests..."
 & $python -m pytest -q
@@ -68,6 +69,7 @@ if ($PfxPath) {
 }
 
 $hash = (Get-FileHash $exe -Algorithm SHA256).Hash
-"$hash  $exeName" | Set-Content -Encoding ascii (Join-Path $OutDir "CHECKSUMS.txt")
+# "<hash> *<file>" is sha256sum's binary-mode format, the same as XMRig's SHA256SUMS.
+"$($hash.ToLower()) *$exeName" | Set-Content -Encoding ascii (Join-Path $OutDir "SHA256SUMS")
 Write-Host "Done: $exe"
 Write-Host "SHA256: $hash"

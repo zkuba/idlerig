@@ -106,6 +106,12 @@ def test_query_token_is_accepted(server):
     assert request(srv, "GET", f"/api/status?token={TOKEN}", token=None)[0] == 200
 
 
+def test_second_instance_cannot_share_the_port(server):
+    srv, miner, gov, rot, tmp_path = server
+    with pytest.raises(OSError):
+        WebServer(Services(miner, gov, rot, tmp_path), srv.server_address[1], "other")
+
+
 def test_foreign_host_is_rejected(server):
     srv = server[0]
     assert request(srv, "GET", "/api/status", host="evil.example:5515")[0] == 403

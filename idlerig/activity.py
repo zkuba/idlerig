@@ -1,12 +1,17 @@
-"""User activity detection (Windows).
+"""User activity detection (Windows and Linux).
 
 Two signals are used to decide how hard the CPU may be used:
 
-* seconds since the last keyboard/mouse input (``GetLastInputInfo``)
-* whether the workstation is locked (``OpenDesktop`` + ``SwitchDesktop``)
+* seconds since the last keyboard/mouse input
+* whether the screen is locked
 
-On other platforms both functions return neutral values (0 s idle, not
-locked), so IdleRig still runs but always stays in the ``active`` state.
+Windows uses ``GetLastInputInfo`` and ``OpenDesktop`` + ``SwitchDesktop``.
+Linux picks the best available source (X11, GNOME Mutter, logind); see
+:mod:`idlerig.activity_linux`.
+
+On other platforms, or when nothing works, both functions return neutral
+values (0 s idle, not locked), so IdleRig still runs but always stays in the
+``active`` state.
 
 Run ``python -m idlerig.activity`` for a live diagnostic.
 """
@@ -17,8 +22,20 @@ import ctypes
 import sys
 import time
 from ctypes import wintypes
+from typing import Optional
 
 IS_WINDOWS = sys.platform == "win32"
+IS_LINUX = sys.platform.startswith("linux")
+
+_linux_backend = None
+
+
+def _linux():
+    global _linux_backend
+    if _linux_backend is None:
+        from idlerig.activity_linux import LinuxActivity
+        _linux_backend = LinuxActivity()
+    return _linux_backend
 
 
 class _LastInputInfo(ctypes.Structure):
@@ -46,6 +63,8 @@ _DESKTOP_SWITCHDESKTOP = 0x0100
 
 def idle_seconds() -> float:
     """Seconds since the last user input. Returns 0.0 when unavailable."""
+    if IS_LINUX:
+        return _linux().idle_seconds()
     if not IS_WINDOWS:
         return 0.0
     info = _LastInputInfo()
@@ -64,6 +83,8 @@ def is_locked() -> bool:
     Returns False when detection is not possible, so a failure never makes
     IdleRig more aggressive than intended.
     """
+    if IS_LINUX:
+        return _linux().is_locked()
     if not IS_WINDOWS:
         return False
     desktop = _user32.OpenDesktopW("Default", 0, False, _DESKTOP_SWITCHDESKTOP)
@@ -84,13 +105,30 @@ class SystemActivity:
     def is_locked(self) -> bool:
         return is_locked()
 
+    def backend(self) -> Optional[str]:
+        """What the numbers come from, or None when detection does not work here
+        (the state then never leaves ``active``)."""
+        return backend_description()
+
+
+def backend_description() -> Optional[str]:
+    if IS_WINDOWS:
+        return "Windows input and desktop APIs"
+    if IS_LINUX:
+        b = _linux()
+        return b.describe() if b.available() else None
+    return None
+
 
 def _diagnose() -> None:
     print(f"Platform: {sys.platform}")
-    if not IS_WINDOWS:
-        print("Not Windows: idle time is always 0 and the session is never reported as locked.")
+    if not (IS_WINDOWS or IS_LINUX):
+        print("Unsupported platform: idle time is always 0 and the session is never reported as locked.")
         return
-    print("Press Ctrl+C to stop. Lock the screen (Win+L) to test lock detection.")
+    if IS_LINUX:
+        idle_seconds()  # picks the source
+        print(f"Source: {backend_description() or 'none found - IdleRig will always stay in the active state'}")
+    print("Press Ctrl+C to stop. Lock the screen (Win+L / Super+L) to test lock detection.")
     try:
         while True:
             print(f"idle={idle_seconds():8.1f}s  locked={is_locked()}", flush=True)

@@ -16,6 +16,12 @@ Endpoints:
 * ``POST /api/control``          {"action": "start" | "stop" | "restart"}
                                  {"action": "set_threads", "threads": "1,50%,100%"}
                                  {"action": "set_pool", "pool": "...", "worker": "..."}
+* ``POST /api/setup``            first-run wizard: {"wallet", "preset" | "threads", "autostart"}
+* ``POST /api/setup/xmrig``      start downloading XMRig (progress is in /api/status)
+* ``POST /api/update``           download and install a newer IdleRig, then restart
+
+Until the wizard has finished, ``/api/status`` returns ``setup_required: true``
+and ``/api/control`` answers 409.
 """
 
 from __future__ import annotations
@@ -23,6 +29,8 @@ from __future__ import annotations
 import hmac
 import json
 import logging
+import os
+import socket
 import threading
 import time
 from dataclasses import replace
@@ -47,13 +55,58 @@ LOOPBACK_HOSTS = {"127.0.0.1", "localhost", "[::1]"}
 class Services:
     """What the web layer needs to see and control."""
 
-    def __init__(self, miner: Miner, governor: Governor, rotator: Rotator, log_dir: Path):
+    def __init__(self, miner: Optional[Miner], governor: Optional[Governor],
+                 rotator: Optional[Rotator], log_dir: Path,
+                 onboarding: Optional[Any] = None, updater: Optional[Any] = None):
+        # miner/governor/rotator are None until the setup wizard has finished.
         self.miner = miner
         self.governor = governor
         self.rotator = rotator
         self.log_dir = Path(log_dir)
+        self.onboarding = onboarding
+        self.updater = updater
+
+    def attach(self, miner: Miner, governor: Governor, rotator: Rotator) -> None:
+        self.miner, self.governor, self.rotator = miner, governor, rotator
+
+    @property
+    def ready(self) -> bool:
+        return self.miner is not None
 
     def status(self) -> Dict[str, Any]:
+        update = self.updater.snapshot() if self.updater else None
+        if not self.ready:
+            return {"version": __version__, "setup_required": True,
+                    "setup": self.onboarding.state() if self.onboarding else None,
+                    "update": update}
+        out = self._running_status()
+        out["setup_required"] = False
+        out["update"] = update
+        return out
+
+    def setup(self, payload: Dict[str, Any]) -> Tuple[int, Dict[str, Any]]:
+        if not self.onboarding:
+            return 404, {"ok": False, "error": "setup is not available"}
+        return self.onboarding.complete(payload)
+
+    def setup_download(self) -> Tuple[int, Dict[str, Any]]:
+        if not self.onboarding:
+            return 404, {"ok": False, "error": "setup is not available"}
+        return self.onboarding.start_download()
+
+    def update(self) -> Tuple[int, Dict[str, Any]]:
+        """Start the update in the background; the UI follows it through /api/status."""
+        up = self.updater
+        if not up or not up.can_apply():
+            return 400, {"ok": False, "error": "no update can be applied from here"}
+        threading.Thread(target=up.apply, name="self-update", daemon=True).start()
+        return 202, {"ok": True}
+
+    def _detection(self) -> Optional[str]:
+        backend = getattr(self.governor.activity, "backend", None)  # test fakes do not have it
+        return backend() if callable(backend) else "test"
+
+    def _running_status(self) -> Dict[str, Any]:
         m, g = self.miner, self.governor
         summary = m.summary()
         ident = m.identity
@@ -82,12 +135,16 @@ class Services:
                 "away_after": g.away_after,
                 "debounce": g.debounce,
                 "cpu_count": cpu_count(),
+                # None = detection does not work on this system; the state stays "active".
+                "detection": self._detection(),
             },
             "user": {"pool": user.url, "wallet": user.wallet, "worker": user.worker},
             "dev_fee": self.rotator.status(),
         }
 
     def control(self, payload: Dict[str, Any]) -> Tuple[int, Dict[str, Any]]:
+        if not self.ready:
+            return 409, {"ok": False, "error": "finish the setup first"}
         action = payload.get("action")
         if action == "start":
             return 200, {"ok": self.miner.start(source="web UI")}
@@ -225,7 +282,15 @@ class _Handler(BaseHTTPRequestHandler):
         url = urlparse(self.path)
         if not self._guard(parse_qs(url.query)):
             return
-        if url.path != "/api/control":
+        services = self.server.services
+        routes = {
+            "/api/control": services.control,
+            "/api/setup": services.setup,
+            "/api/setup/xmrig": lambda _payload: services.setup_download(),
+            "/api/update": lambda _payload: services.update(),
+        }
+        handler = routes.get(url.path)
+        if handler is None:
             return self._json(404, {"ok": False, "error": "not found"})
         try:
             length = min(int(self.headers.get("Content-Length") or 0), 64 * 1024)
@@ -235,15 +300,19 @@ class _Handler(BaseHTTPRequestHandler):
         except ValueError as e:
             return self._json(400, {"ok": False, "error": f"invalid JSON: {e}"})
         try:
-            code, body = self.server.services.control(payload)
+            code, body = handler(payload)
         except Exception as e:
-            log.exception("Control action failed: %s", payload.get("action"))
+            log.exception("Request failed: %s", url.path)
             code, body = 500, {"ok": False, "error": str(e)}
         self._json(code, body)
 
 
 class WebServer(ThreadingHTTPServer):
     daemon_threads = True
+    # HTTPServer sets SO_REUSEADDR. On Windows that lets a second process bind the
+    # same port, so two instances share it and answer each other's UI with the
+    # wrong token (401). Claim the port exclusively there instead.
+    allow_reuse_address = os.name != "nt"
 
     def __init__(self, services: Services, port: int, token: str):
         super().__init__(("127.0.0.1", port), _Handler)
@@ -254,6 +323,11 @@ class WebServer(ThreadingHTTPServer):
     @property
     def url(self) -> str:
         return f"http://127.0.0.1:{self.server_address[1]}/"
+
+    def server_bind(self) -> None:
+        if os.name == "nt" and hasattr(socket, "SO_EXCLUSIVEADDRUSE"):
+            self.socket.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+        super().server_bind()
 
     def start(self) -> None:
         self._thread = threading.Thread(target=self.serve_forever, name="web", daemon=True)
