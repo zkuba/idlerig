@@ -17,7 +17,9 @@ from __future__ import annotations
 
 import json
 import logging
+import queue
 import secrets
+import signal
 import subprocess
 import sys
 import threading
@@ -215,8 +217,71 @@ class _KillOnCloseJob:
 _job: Optional[_KillOnCloseJob] = None
 
 
+_libc: Any = None
+
+
+def _pdeathsig_preexec() -> None:
+    """Runs in the child between fork and exec: die with the parent (Linux)."""
+    _libc.prctl(1, signal.SIGKILL)  # PR_SET_PDEATHSIG
+
+
+class _Spawner:
+    """One long-lived thread that starts every child process (Linux).
+
+    ``PR_SET_PDEATHSIG`` delivers the signal when the *thread* that forked the
+    child exits, not the process. XMRig is restarted from web-request threads and
+    the tray, which end right away, so forking from them would kill XMRig a
+    moment after starting it. Forking from this thread, which lives as long as
+    IdleRig does, gives the intended "XMRig dies with IdleRig, even on kill -9".
+    """
+
+    def __init__(self) -> None:
+        self._jobs: "queue.Queue[Any]" = queue.Queue()
+        threading.Thread(target=self._loop, name="spawner", daemon=True).start()
+
+    def popen(self, cmd: List[str], **kwargs: Any) -> subprocess.Popen:
+        done = threading.Event()
+        box: Dict[str, Any] = {}
+        self._jobs.put((cmd, kwargs, box, done))
+        done.wait()
+        if "error" in box:
+            raise box["error"]
+        return box["proc"]
+
+    def _loop(self) -> None:
+        while True:
+            cmd, kwargs, box, done = self._jobs.get()
+            try:
+                box["proc"] = subprocess.Popen(cmd, **kwargs)
+            except BaseException as e:  # handed to the caller, which logs it
+                box["error"] = e
+            finally:
+                done.set()
+
+
+_spawner: Optional[_Spawner] = None
+_spawner_lock = threading.Lock()
+
+
+def _popen(cmd: List[str], **kwargs: Any) -> subprocess.Popen:
+    """Start XMRig so that it cannot outlive IdleRig (see _KillOnCloseJob / _Spawner)."""
+    global _libc, _spawner
+    if not sys.platform.startswith("linux"):
+        return subprocess.Popen(cmd, **kwargs)
+    with _spawner_lock:
+        if _libc is None:
+            import ctypes
+            _libc = ctypes.CDLL(None, use_errno=True)  # loaded here, not in the forked child
+        if _spawner is None:
+            _spawner = _Spawner()
+    return _spawner.popen(cmd, preexec_fn=_pdeathsig_preexec, **kwargs)
+
+
 def _kill_with_us(proc: subprocess.Popen) -> None:
-    """Make ``proc`` die together with IdleRig (Windows only; best effort)."""
+    """Make ``proc`` die together with IdleRig (Windows job object; best effort).
+
+    On Linux this is done at spawn time instead, see :func:`_popen`.
+    """
     global _job
     if sys.platform != "win32":
         return
@@ -384,7 +449,7 @@ class Miner:
         if sys.platform == "win32":
             kwargs["creationflags"] = subprocess.CREATE_NO_WINDOW
         try:
-            self._proc = subprocess.Popen(cmd, **kwargs)
+            self._proc = _popen(cmd, **kwargs)
         except OSError as e:
             console.close()
             self._proc = None

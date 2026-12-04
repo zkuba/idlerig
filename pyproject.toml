@@ -1,0 +1,36 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "idlerig"
+dynamic = ["version"]
+description = "Activity-aware XMRig controller: few threads while you work, more when you are away. Web UI and tray icon."
+readme = "README.md"
+requires-python = ">=3.10"
+license = { file = "LICENSE" }
+keywords = ["monero", "xmrig", "mining", "idle", "cpu"]
+classifiers = [
+    "Operating System :: Microsoft :: Windows",
+    "Operating System :: POSIX :: Linux",
+    "Programming Language :: Python :: 3",
+]
+dependencies = [
+    "pystray>=0.19.5",
+    "Pillow>=10",
+]
+
+[project.urls]
+Homepage = "https://github.com/zkuba/idlerig"
+
+[project.scripts]
+idlerig = "idlerig.cli:main"
+
+[tool.setuptools.dynamic]
+version = { attr = "idlerig.__version__" }
+
+[tool.setuptools.packages.find]
+include = ["idlerig*"]
+
+[tool.setuptools.package-data]
+idlerig = ["web/*.html", "web/*.svg"]

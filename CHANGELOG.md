@@ -1,5 +1,49 @@
 # Changelog
 
+## 0.4.0 (unreleased)
+
+IdleRig now runs on **Linux** and sets itself up: download, run, paste your wallet in the browser.
+
+### Added
+
+- **Setup page.** Started without a wallet or without XMRig, IdleRig opens a page that takes your
+  Monero address, downloads XMRig, lets you pick a CPU level, and starts mining. No `.bat` file needed.
+  - The XMRig download is checked against the SHA-256 sums published with the XMRig release. A
+    mismatch, an unsafe archive or a missing checksum installs nothing.
+  - On Windows the page tells you up front which folder to exclude from Windows Security, and the error
+    is explained if the antivirus removes the file. IdleRig never changes antivirus settings itself.
+- **Settings file** (`%APPDATA%\IdleRig\config.json`, `~/.config/idlerig/config.json`). Priority:
+  command line > settings file > defaults. `--config FILE` picks another file. Old start scripts work unchanged.
+- **Start at login** from the setup page: a per-user Run key on Windows, an XDG autostart entry on Linux.
+- **Linux support.** Idle detection from X11 (`libXss`), GNOME's idle monitor or systemd-logind; the screen
+  lock from logind. If none works the web UI says so and IdleRig stays in the `active` level. XMRig dies with
+  IdleRig even after `kill -9`. Linux x86-64 binary `IdleRig-<version>-linux-x64`, or `pipx install`.
+- **Self-update.** At start IdleRig checks GitHub for a newer release (`--no-update-check` turns this off). The
+  web UI shows a banner with **Update now**; a terminal run prints a notice and asks. Accepting downloads
+  and verifies the new version, replaces the program and restarts it, keeping an open web UI tab working.
+  `IdleRig --update` does the same from the command line.
+- `--no-browser` (do not open the setup page automatically).
+- Release builds in GitHub Actions on Windows and Linux, with build provenance attestation. A pushed tag creates a
+  draft release with both binaries and `SHA256SUMS`.
+
+### Changed
+
+- `--wallet` is no longer required. A wrong `--xmrig-path` is still an error; without one, IdleRig looks next to
+  itself, on `PATH`, and then for the copy it downloaded.
+- Release file names are now `IdleRig-<version>-win-x64.exe` and `-linux-x64`, with a `SHA256SUMS` file
+  (was `CHECKSUMS.txt`). The updater relies on these names.
+- The web UI and `/api/status` gained `setup_required`, `update` and `activity.detection`.
+  See [docs/web-ui-and-api.md](docs/web-ui-and-api.md).
+- On Linux, logs default to `~/.local/share/idlerig/logs`.
+
+### Fixed
+
+- **Duplicate lines in the web UI log.** Polling used overlapping timers; a slow response made two requests with
+  the same offset, and both appended the same lines.
+- **Two instances could share the web UI port on Windows** and answer each other's page with the wrong token
+  (the port is now claimed exclusively).
+- A tray icon that cannot start (no display, no tray host) no longer logs a traceback; IdleRig continues without it.
+
 ## 0.3.0 (2026-10-12)
 
 ZenMiner is now **IdleRig**. See [docs/migration-from-zenminer.md](docs/migration-from-zenminer.md).

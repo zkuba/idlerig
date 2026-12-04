@@ -68,6 +68,24 @@
   .meter > div { height: 100%; width: 0; background: var(--accent); transition: width .2s; }
   .hint { font-size: 12px; min-height: 1.4em; }
   .hint.bad { color: var(--bad); }
+  [hidden] { display: none !important; }
+  #update-banner { margin-bottom: 16px; border-color: var(--accent); }
+  #update-banner .row { justify-content: space-between; }
+  .step { display: grid; grid-template-columns: 28px 1fr; gap: 4px 12px; padding: 14px 0; border-top: 1px solid var(--line); }
+  .step:first-of-type { border-top: 0; }
+  .num { width: 24px; height: 24px; border-radius: 50%; background: var(--accent); color: var(--accent-text);
+         font-weight: 700; display: grid; place-items: center; font-size: 13px; }
+  .step.done .num { background: var(--ok); }
+  .step h3 { margin: 0 0 4px; font-size: 15px; }
+  .step .body { grid-column: 2; }
+  .presets { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 10px; margin-top: 8px; }
+  .preset { border: 1px solid var(--line); border-radius: 8px; padding: 10px; cursor: pointer; flex-direction: row;
+            align-items: flex-start; gap: 8px; color: var(--text); font-size: 13px; }
+  .preset:has(input:checked) { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+  .preset input { margin-top: 3px; }
+  .preset b { display: block; }
+  .check { flex-direction: row; align-items: center; gap: 8px; color: var(--text); font-size: 13px; margin-top: 10px; }
+  #wz-wallet { width: 100%; font-family: ui-monospace, Consolas, monospace; font-size: 12px; }
 </style>
 </head>
 <body>
@@ -86,7 +104,83 @@
     </div>
   </section>
 
-  <div class="grid">
+  <section id="update-banner" class="card" hidden>
+    <div class="row">
+      <div>
+        <b id="update-title">A new version is available</b>
+        <div class="muted" id="update-detail"></div>
+      </div>
+      <div class="row" style="margin:0">
+        <a id="update-link" href="#" target="_blank" rel="noopener noreferrer">Release notes</a>
+        <button id="update-btn">Update now</button>
+      </div>
+    </div>
+    <div class="bar" id="update-bar" hidden><div></div></div>
+  </section>
+
+  <section id="wizard" class="card" hidden>
+    <h2>Set up IdleRig</h2>
+    <p class="muted" style="margin:0 0 6px">
+      IdleRig mines Monero with CPU time you are not using: gently while you work, harder while you are away.
+      Use it on your own computer. Three quick steps, then it starts.
+    </p>
+
+    <div class="step" id="st-wallet">
+      <div class="num">1</div>
+      <div class="body">
+        <h3>Your Monero wallet address</h3>
+        <input id="wz-wallet" placeholder="4… or 8… (95 characters)" autocomplete="off" spellcheck="false">
+        <div class="hint muted" id="wz-wallet-hint"></div>
+        <div class="muted">Mining rewards are paid to this address. No wallet yet?
+          Get one from <a href="https://www.getmonero.org/downloads/" target="_blank" rel="noopener noreferrer">getmonero.org</a>,
+          <a href="https://featherwallet.org/" target="_blank" rel="noopener noreferrer">Feather</a> or
+          <a href="https://cakewallet.com/" target="_blank" rel="noopener noreferrer">Cake Wallet</a>.
+          Never share your seed phrase; IdleRig only needs the public address.</div>
+      </div>
+    </div>
+
+    <div class="step" id="st-xmrig">
+      <div class="num">2</div>
+      <div class="body">
+        <h3>XMRig, the mining engine</h3>
+        <div id="wz-xmrig-status" class="muted"></div>
+        <div class="row"><button id="wz-xmrig-btn">Download XMRig</button></div>
+        <div class="bar" id="wz-xmrig-bar" hidden><div></div></div>
+        <div class="muted" style="margin-top:6px">
+          Downloaded from the official <a href="https://github.com/xmrig/xmrig/releases" target="_blank" rel="noopener noreferrer">XMRig releases</a>
+          and checked against their SHA-256 sums.
+        </div>
+        <div class="muted" id="wz-av" style="margin-top:6px" hidden>
+          <b>Antivirus heads-up.</b> Security software treats every miner as &ldquo;potentially unwanted&rdquo; and will most
+          likely block this download. Allow this folder first (Windows Security &rsaquo; Virus &amp; threat protection &rsaquo;
+          Manage settings &rsaquo; Exclusions), then download: <code id="wz-av-dir"></code>
+          IdleRig never changes your antivirus settings itself.
+        </div>
+      </div>
+    </div>
+
+    <div class="step" id="st-cpu">
+      <div class="num">3</div>
+      <div class="body">
+        <h3>How much CPU may it use?</h3>
+        <div class="muted">Share of the processor while you work / take a short break / are away. You can fine-tune this later.</div>
+        <div class="presets" id="wz-presets"></div>
+        <label class="check"><input id="wz-autostart" type="checkbox" style="flex:0 0 auto"> Start IdleRig when I log in</label>
+      </div>
+    </div>
+
+    <div class="row" style="margin-top:6px">
+      <button id="wz-start" disabled>Start mining</button>
+      <span class="hint bad" id="wz-error"></span>
+    </div>
+    <p class="muted" style="margin:10px 0 0">
+      Dev fee: IdleRig mines <b id="wz-fee">2</b>% of the time for its developer (minimum 1%), shown live on the dashboard.
+      Details in <a href="https://github.com/zkuba/idlerig/blob/main/docs/dev-fee.md" target="_blank" rel="noopener noreferrer">docs/dev-fee.md</a>.
+      Starting means you agree to that.
+    </p>
+  </section>
+
+  <div class="grid" id="dashboard">
     <section class="card">
       <h2>Miner</h2>
       <div class="big" id="hashrate">—</div>
@@ -226,7 +320,7 @@ function showAuth(on) { $("auth").style.display = on ? "block" : "none"; }
 $("token-save").onclick = () => {
   token = $("token-input").value.trim();
   try { localStorage.setItem(TOKEN_KEY, token); } catch (_) {}
-  showAuth(false); refresh(); logOffset = -1; pollLog();
+  showAuth(false); logOffset = -1; logLines = []; refresh(); pollLog();
 };
 
 let toastTimer;
@@ -322,6 +416,104 @@ function setLevels(spec) {
 }
 STATES.forEach(st => { $("in-" + st).oninput = () => updateLevel(st); });
 
+// ---------- update banner
+function renderUpdate(u) {
+  const banner = $("update-banner");
+  if (!u || !u.available) { banner.hidden = true; return; }
+  banner.hidden = false;
+  const busy = u.status === "downloading", ready = u.status === "ready";
+  $("update-title").textContent = `IdleRig ${u.version} is available`;
+  $("update-link").href = u.page;
+  $("update-btn").hidden = !u.can_apply || ready;
+  $("update-btn").disabled = busy;
+  $("update-btn").textContent = busy ? "Updating…" : u.status === "error" ? "Try again" : "Update now";
+  $("update-bar").hidden = !busy;
+  if (busy) $("update-bar").firstElementChild.style.width = u.total ? Math.min(100, 100 * u.done / u.total) + "%" : "30%";
+  $("update-detail").textContent =
+    ready ? "Updated. IdleRig is restarting; this page reconnects by itself."
+    : u.status === "error" ? u.message
+    : busy ? u.message + "…"
+    : u.can_apply ? `You have ${u.current}. One click downloads, verifies and installs it, and mining restarts by itself.`
+    : `You have ${u.current}. Download the new version from the release page (pip/pipx users: pipx upgrade idlerig).`;
+}
+$("update-btn").onclick = async () => {
+  try { await api("/api/update", {}); }
+  catch (e) { toast("Update failed: " + e.message); }
+  refresh();
+};
+
+// ---------- setup wizard
+const WALLET_RE = /^[48][1-9A-HJ-NP-Za-km-z]{94}([1-9A-HJ-NP-Za-km-z]{11})?$/;
+const PRESET_TEXT = { light: ["Light", "barely noticeable"], balanced: ["Balanced", "a good default"],
+                      max: ["Maximum", "fans may spin up"] };
+let wizardInit = false, wizardState = null, wizardStarting = false;
+const walletOk = () => WALLET_RE.test($("wz-wallet").value.trim().split(".")[0].split("+")[0]);
+
+function updateStart() {
+  const w = $("wz-wallet").value.trim();
+  $("wz-wallet-hint").textContent = !w ? "" : walletOk() ? "✓ looks valid" : "This does not look like a Monero address yet.";
+  $("wz-wallet-hint").className = "hint " + (w && !walletOk() ? "bad" : "muted");
+  $("st-wallet").classList.toggle("done", walletOk());
+  $("wz-start").disabled = wizardStarting || !walletOk() || !wizardState || wizardState.needs_xmrig;
+}
+$("wz-wallet").oninput = updateStart;
+
+function renderWizard(st) {
+  wizardState = st;
+  if (!wizardInit) {  // fill once so the 3 s refresh never overwrites what the user is typing
+    wizardInit = true;
+    $("wz-wallet").value = st.wallet || "";
+    $("wz-fee").textContent = st.dev_fee_percent;
+    $("wz-autostart").checked = !!st.autostart;
+    const box = $("wz-presets"); box.textContent = "";
+    const known = Object.values(st.presets).includes(st.threads);
+    for (const [key, spec] of Object.entries(st.presets)) {
+      const label = document.createElement("label"); label.className = "preset";
+      const radio = document.createElement("input");
+      radio.type = "radio"; radio.name = "preset"; radio.value = key;
+      radio.checked = known ? spec === st.threads : key === "balanced";
+      const text = document.createElement("div");
+      const title = document.createElement("b"); title.textContent = (PRESET_TEXT[key] || [key])[0];
+      const note = document.createElement("span"); note.className = "muted";
+      note.textContent = `${spec.split(",").join(" / ")}` + (PRESET_TEXT[key] ? ` · ${PRESET_TEXT[key][1]}` : "");
+      text.append(title, note); label.append(radio, text); box.append(label);
+    }
+  }
+  const dl = st.download, running = dl.status === "running";
+  $("st-xmrig").classList.toggle("done", !st.needs_xmrig);
+  $("wz-xmrig-status").textContent =
+    !st.needs_xmrig ? "✓ XMRig is installed."
+    : running ? dl.message + (dl.total ? " " + Math.round(100 * dl.done / dl.total) + "%" : "…")
+    : dl.status === "error" ? "Failed: " + dl.message
+    : st.can_download ? "XMRig was not found on this computer."
+    : "XMRig was not found. Install it yourself and start IdleRig with --xmrig-path.";
+  $("wz-xmrig-btn").hidden = !st.needs_xmrig || !st.can_download;
+  $("wz-xmrig-btn").disabled = running;
+  $("wz-xmrig-btn").textContent = dl.status === "error" ? "Try again" : "Download XMRig";
+  $("wz-av").hidden = !st.needs_xmrig || !st.can_download;
+  $("wz-av-dir").textContent = st.xmrig_dir || "";
+  $("wz-xmrig-bar").hidden = !running;
+  if (running) $("wz-xmrig-bar").firstElementChild.style.width = dl.total ? Math.min(100, 100 * dl.done / dl.total) + "%" : "30%";
+  updateStart();
+}
+$("wz-xmrig-btn").onclick = async () => {
+  try { await api("/api/setup/xmrig", {}); } catch (e) { toast(e.message); }
+  refresh();
+};
+$("wz-start").onclick = async () => {
+  $("wz-error").textContent = "";
+  wizardStarting = true; updateStart();
+  const preset = document.querySelector("input[name=preset]:checked");
+  try {
+    const r = await api("/api/setup", { wallet: $("wz-wallet").value.trim(), preset: preset ? preset.value : "",
+                                        autostart: $("wz-autostart").checked });
+    if (r.warnings && r.warnings.length) toast(r.warnings.join("; "));
+    if (!r.ok) toast(r.error || "XMRig did not start");
+  } catch (e) { $("wz-error").textContent = e.message; }
+  wizardStarting = false; updateStart();
+  refresh();
+};
+
 // ---------- status
 let formsFilled = false;
 async function refresh() {
@@ -336,6 +528,12 @@ async function refresh() {
   showAuth(false);
   $("conn").textContent = "connected"; $("conn-dot").className = "dot ok";
   $("version").textContent = "v" + s.version;
+  renderUpdate(s.update);
+
+  // Before the wizard has finished there is no miner: show the wizard instead of the dashboard.
+  $("wizard").hidden = !s.setup_required;
+  $("dashboard").hidden = !!s.setup_required;
+  if (s.setup_required) { renderWizard(s.setup); return; }
 
   const mi = s.miner, ac = s.activity, df = s.dev_fee;
   $("hashrate").textContent = mi.running && !mi.paused ? fmtHash(mi.hashrate) : "—";
@@ -350,7 +548,9 @@ async function refresh() {
   $("restarts").textContent = mi.restarts;
 
   $("activity-state").textContent = ac.state || "starting";
-  $("activity-detail").textContent = ac.locked ? "screen locked" : `no input for ${fmtDur(ac.idle_seconds)}`;
+  $("activity-detail").textContent = ac.detection === null
+    ? "activity detection is not available here; staying at the “active” level"
+    : ac.locked ? "screen locked" : `no input for ${fmtDur(ac.idle_seconds)}`;
   $("cpu-now").textContent = !mi.running ? "—" : mi.paused ? "paused" : describeThreads(mi.threads);
   $("cpu-total").textContent = `${CPUS} threads`;
   for (const st of STATES) $("lvl-" + st).classList.toggle("now", ac.state === st);
@@ -427,22 +627,35 @@ function renderLog() {
   pre.textContent = (f ? logLines.filter(l => l.toLowerCase().includes(f)) : logLines).join("\n");
   if ($("log-follow").checked) pre.scrollTop = pre.scrollHeight;
 }
+let logBusy = false;
 async function pollLog() {
+  if (logBusy) return;
+  logBusy = true;
   try {
-    const r = await api("/api/logs?since=" + logOffset);
+    const sent = logOffset;
+    const r = await api("/api/logs?since=" + sent);
+    if (sent !== logOffset) return;  // offset was reset while this request was in flight
     if (r.offset < logOffset) logLines = [];
     logOffset = r.offset;
     if (r.lines.length) {
       logLines = logLines.concat(r.lines).slice(-LOG_MAX);
       renderLog();
     }
-  } catch (_) {}
+  } catch (_) {
+  } finally {
+    logBusy = false;
+  }
 }
 $("log-filter").oninput = renderLog;
 
-refresh(); pollLog();
-setInterval(refresh, 3000);
-setInterval(pollLog, 2000);
+// Each poll waits for the previous one to finish. With setInterval, a slow response let two
+// pollLog() calls run with the same offset, and both appended the same lines.
+function loop(fn, ms) {
+  const tick = async () => { try { await fn(); } finally { setTimeout(tick, ms); } };
+  tick();
+}
+loop(refresh, 3000);
+loop(pollLog, 2000);
 </script>
 </body>
 </html>

@@ -6,39 +6,32 @@ import argparse
 import logging
 import logging.handlers
 import os
-import re
 import secrets
-import shutil
 import signal
 import socket
+import subprocess
 import sys
 import threading
+import webbrowser
 from pathlib import Path
-from typing import List, Optional
+from typing import Any, Dict, List, Optional
 
 from idlerig import __app_name__, __version__
 from idlerig import tray as tray_mod
-from idlerig.governor import Governor
-from idlerig.rotator import DEFAULT_PERCENT, DEV_WALLET, MIN_PERCENT, Rotator
-from idlerig.threads import ThreadSpec, cpu_count
+from idlerig import update as update_mod
+from idlerig.app import App
+from idlerig.config import (DEFAULT_POOL, DEFAULT_THREADS, DEFAULTS, MONERO_ADDRESS,  # noqa: F401
+                            PLACEHOLDER_WALLETS, Config, data_dir, merge)
+from idlerig.onboarding import Onboarding
+from idlerig.paths import app_dir, find_xmrig  # noqa: F401  (re-exported)
+from idlerig.rotator import DEFAULT_PERCENT, MIN_PERCENT
+from idlerig.threads import ThreadSpec
 from idlerig.web import Services, WebServer
-from idlerig.xmrig import Miner, PoolIdentity
 
 log = logging.getLogger("idlerig")
 
-DEFAULT_POOL = "pool.supportxmr.com:3333"
-DEFAULT_THREADS = "25%,50%,75%"
 DEFAULT_HTTP_PORT = 5515
 DEFAULT_XMRIG_API_PORT = 18080
-PLACEHOLDER_WALLETS = {"", "YOUR_WALLET", "TWOJ_PORTFEL", "<wallet>", "WALLET"}
-MONERO_ADDRESS = re.compile(r"^[48][1-9A-HJ-NP-Za-km-z]{94}([1-9A-HJ-NP-Za-km-z]{11})?$")
-
-
-def app_dir() -> Path:
-    """Directory of IdleRig.exe when compiled, otherwise the current directory."""
-    if "__compiled__" in globals():
-        return Path(sys.argv[0]).resolve().parent
-    return Path.cwd()
 
 
 def show_message(text: str, error: bool) -> None:
@@ -62,6 +55,14 @@ def has_console() -> bool:
     return True
 
 
+def tell(text: str, error: bool = False) -> None:
+    """Show a message to whoever started IdleRig: console, or a box without one."""
+    if sys.platform == "win32" and not has_console():
+        show_message(text, error)
+    elif sys.stderr is not None:
+        print(text, file=sys.stderr, flush=True)
+
+
 class Parser(argparse.ArgumentParser):
     """ArgumentParser that falls back to a message box when there is no console."""
 
@@ -81,40 +82,47 @@ class Parser(argparse.ArgumentParser):
 
 
 def build_parser() -> argparse.ArgumentParser:
+    """Every option defaults to None so that "not given" can be told apart from a value
+    equal to the default: a given option beats the config file, which beats the default
+    (see :func:`resolve`). The defaults are written into the help texts."""
     p = Parser(
         prog="IdleRig",
         description="Activity-aware controller for XMRig: few threads while you work, "
-                    "more when you are away.",
+                    "more when you are away. Started without a wallet it opens a setup page.",
         epilog="Documentation: docs/configuration.md",
     )
     p.add_argument("--version", action="version", version=f"{__app_name__} {__version__}")
+    p.add_argument("--update", action="store_true",
+                   help="install the newest IdleRig release if there is one, restart, and exit")
 
     g = p.add_argument_group("mining")
-    g.add_argument("-u", "--wallet", required=True, help="your Monero wallet address (required)")
-    g.add_argument("-o", "--pool", default=DEFAULT_POOL, help=f"pool host:port (default {DEFAULT_POOL})")
-    g.add_argument("-p", "--worker", default=os.environ.get("COMPUTERNAME") or socket.gethostname(),
+    g.add_argument("-u", "--wallet", default=None,
+                   help="your Monero wallet address (default: from the config file, or ask in the web UI)")
+    g.add_argument("-o", "--pool", default=None, help=f"pool host:port (default {DEFAULT_POOL})")
+    g.add_argument("-p", "--worker", default=None,
                    help="worker name shown on the pool (default: computer name)")
-    g.add_argument("--tls", action="store_true", help="connect to the pool with TLS")
+    g.add_argument("--tls", action="store_const", const=True, default=None,
+                   help="connect to the pool with TLS")
     g.add_argument("--xmrig-path", default=None,
-                   help="path to xmrig.exe (default: next to IdleRig, then PATH)")
-    g.add_argument("--xmrig-arg", action="append", default=[], metavar="ARG",
+                   help="path to xmrig (default: next to IdleRig, on PATH, or the copy IdleRig downloaded)")
+    g.add_argument("--xmrig-arg", dest="xmrig_args", action="append", default=None, metavar="ARG",
                    help="extra argument passed to XMRig; repeatable, e.g. --xmrig-arg=--cpu-priority=1")
-    g.add_argument("--no-huge-pages", action="store_true",
+    g.add_argument("--no-huge-pages", action="store_const", const=True, default=None,
                    help="disable huge pages (slower; use only if XMRig fails to start with them)")
-    g.add_argument("--donate-level", type=float, default=DEFAULT_PERCENT, metavar="PERCENT",
+    g.add_argument("--donate-level", type=float, default=None, metavar="PERCENT",
                    help=f"dev fee in percent, {MIN_PERCENT:g}-100 (default {DEFAULT_PERCENT:g}); see docs/dev-fee.md")
 
     g = p.add_argument_group("activity")
-    g.add_argument("-t", "--threads", default=DEFAULT_THREADS, metavar="SPEC",
+    g.add_argument("-t", "--threads", default=None, metavar="SPEC",
                    help=f'threads for active,idle,away, e.g. "2,4,8" or "25%%,50%%,100%%"; '
                         f'0 pauses mining (default "{DEFAULT_THREADS.replace("%", "%%")}")')
-    g.add_argument("--idle-after-min", type=float, default=2.0, metavar="MIN",
+    g.add_argument("--idle-after-min", type=float, default=None, metavar="MIN",
                    help="minutes without input before the idle state (default 2)")
     g.add_argument("--away-after-min", "--logout-after-min", dest="away_after_min", type=float,
-                   default=10.0, metavar="MIN",
+                   default=None, metavar="MIN",
                    help="minutes without input before the away state; a locked screen is "
                         "always away (default 10)")
-    g.add_argument("--state-debounce-sec", type=float, default=10.0, metavar="SEC",
+    g.add_argument("--state-debounce-sec", type=float, default=None, metavar="SEC",
                    help="a lower-activity state must hold this long before it is applied (default 10)")
 
     g = p.add_argument_group("interface")
@@ -124,10 +132,16 @@ def build_parser() -> argparse.ArgumentParser:
                    help="web UI/API access token (default: random each run; the tray opens the UI with it)")
     g.add_argument("--no-web", action="store_true", help="do not start the web UI")
     g.add_argument("--no-tray", action="store_true", help="do not show the tray icon")
+    g.add_argument("--no-browser", action="store_true",
+                   help="do not open the browser automatically when setup is needed")
+    g.add_argument("--no-update-check", dest="update_check", action="store_const", const=False, default=None,
+                   help="do not look for a newer IdleRig release on GitHub at start")
     g.add_argument("--xmrig-http-port", "--http-port-xmrig", dest="xmrig_http_port", type=int,
-                   default=DEFAULT_XMRIG_API_PORT,
+                   default=None, metavar="PORT",
                    help=f"internal XMRig API port on 127.0.0.1 (default {DEFAULT_XMRIG_API_PORT})")
-    g.add_argument("--log-dir", type=Path, default=None, help="log directory (default: ./logs)")
+    g.add_argument("--config", type=Path, default=None, metavar="FILE",
+                   help="settings file (default: the per-user IdleRig config.json)")
+    g.add_argument("--log-dir", type=Path, default=None, help="log directory (default: ./logs next to IdleRig)")
     g.add_argument("-v", "--verbose", action="store_true", help="debug logging")
 
     # Accepted for compatibility with ZenMiner 0.2.x; no effect.
@@ -150,99 +164,196 @@ def setup_logging(log_dir: Path, verbose: bool) -> None:
         root.addHandler(h)
 
 
-def find_xmrig(explicit: Optional[str]) -> Optional[Path]:
-    if explicit:
-        path = Path(explicit)
-        if not path.is_absolute() and not path.exists():
-            path = app_dir() / explicit
-            if not path.is_file() and shutil.which(explicit):
-                path = Path(shutil.which(explicit))
-        return path if path.is_file() else None
-    for candidate in (app_dir() / "xmrig.exe", app_dir() / "xmrig"):
-        if candidate.is_file():
-            return candidate
-    found = shutil.which("xmrig")
-    return Path(found) if found else None
-
-
-def validate(args: argparse.Namespace, parser: argparse.ArgumentParser) -> ThreadSpec:
-    if args.wallet.strip() in PLACEHOLDER_WALLETS:
+def validate(args: argparse.Namespace, parser: argparse.ArgumentParser) -> None:
+    """Check what was given on the command line (absent options are None)."""
+    if args.wallet is not None and args.wallet.strip() in PLACEHOLDER_WALLETS:
         parser.error("set --wallet to your own Monero address (the example value is a placeholder)")
-    try:
-        spec = ThreadSpec.parse(args.threads)
-    except ValueError as e:
-        parser.error(f"--threads: {e}")
-    if args.idle_after_min < 0 or args.away_after_min < 0 or args.state_debounce_sec < 0:
+    if args.threads is not None:
+        try:
+            ThreadSpec.parse(args.threads)
+        except ValueError as e:
+            parser.error(f"--threads: {e}")
+    timings = (args.idle_after_min, args.away_after_min, args.state_debounce_sec)
+    if any(t is not None and t < 0 for t in timings):
         parser.error("timing options must not be negative")
-    return spec
+
+
+def resolve(args: argparse.Namespace, config: Config) -> Dict[str, Any]:
+    """Final settings: command line > config file > defaults."""
+    s = merge(vars(args), config.values)
+    if not s["worker"]:
+        s["worker"] = os.environ.get("COMPUTERNAME") or socket.gethostname()
+    try:
+        ThreadSpec.parse(str(s["threads"]))
+    except ValueError as e:  # a hand-edited config file
+        log.warning("Ignoring threads %r from the config file: %s", s["threads"], e)
+        s["threads"] = DEFAULT_THREADS
+    s["threads"] = str(s["threads"])
+    for key in ("idle_after_min", "away_after_min", "state_debounce_sec", "donate_level"):
+        try:
+            s[key] = float(s[key])
+            if key != "donate_level" and s[key] < 0:
+                raise ValueError
+        except (TypeError, ValueError):
+            log.warning("Ignoring invalid %s=%r in the config file", key, s[key])
+            s[key] = DEFAULTS[key]
+    return s
+
+
+def default_log_dir() -> Path:
+    # Next to the program on Windows (as before); per-user on Linux, where the
+    # binary may sit in a read-only or shared place.
+    return app_dir() / "logs" if sys.platform == "win32" else data_dir() / "logs"
+
+
+TOKEN_ENV = "IDLERIG_HTTP_TOKEN"
+
+
+def relaunch(token: Optional[str] = None) -> None:
+    """Start the (just updated) program again with the same arguments.
+
+    ``token`` is handed to the new process so a web UI tab that is already open keeps
+    working across the restart instead of asking for a token again.
+    """
+    args = [a for a in sys.argv[1:] if a != "--update"]
+    env = dict(os.environ)
+    if token:
+        env[TOKEN_ENV] = token
+    if "__compiled__" in globals():
+        cmd = [str(update_mod.current_exe())] + args
+    else:
+        cmd = [sys.executable, "-m", "idlerig"] + args
+    kwargs: Dict[str, Any] = {"close_fds": True, "stdin": subprocess.DEVNULL, "env": env}
+    if sys.platform == "win32":
+        kwargs["creationflags"] = subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP
+    else:
+        kwargs["start_new_session"] = True
+    log.info("Restarting: %s", " ".join(cmd))
+    subprocess.Popen(cmd, **kwargs)
+
+
+def run_update_command(updater: update_mod.Updater) -> int:
+    """``--update``: the whole update without any further question."""
+    info = updater.check_now()
+    if info is None:
+        tell(f"IdleRig {__version__} is up to date.")
+        return 0
+    if not updater.can_apply():
+        how = (f"Download it from {info.page}" if "__compiled__" in globals()
+               else "Update with: pipx upgrade idlerig  (or git pull)")
+        tell(f"IdleRig {info.version} is available (you have {__version__}). {how}")
+        return 1
+    ok, message = updater.apply()
+    tell(message, error=not ok)
+    return 0 if ok else 1
+
+
+def offer_update_in_terminal(updater: update_mod.Updater, info: update_mod.UpdateInfo) -> None:
+    """Start-up notice for terminal users; asks when a person is there to answer."""
+    can = updater.can_apply()
+    hint = ("Run IdleRig --update, or use the button in the web UI." if can
+            else f"See {info.page} (pipx users: pipx upgrade idlerig).")
+    tell(f"A newer IdleRig is available: {info.version} (you have {__version__}). {hint}")
+    if can and sys.stdin is not None and sys.stdin.isatty() and has_console():
+        try:
+            answer = input("Update now? [y/N] ").strip().lower()
+        except (EOFError, OSError):
+            return
+        if answer in ("y", "yes", "t", "tak"):
+            updater.apply()
 
 
 def main(argv: Optional[List[str]] = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
-    spec = validate(args, parser)
+    validate(args, parser)
 
-    log_dir = (args.log_dir or app_dir() / "logs").resolve()
+    config = Config(args.config)
+    log_dir = (args.log_dir or default_log_dir()).resolve()
     setup_logging(log_dir, args.verbose or args.http_debug)
+    settings = resolve(args, config)  # after logging is set up: it warns about bad config values
     log.info("%s %s starting (logs in %s)", __app_name__, __version__, log_dir)
     if args.tp is not None:
         log.warning("--tp is obsolete and ignored; the dev-fee cycle follows --donate-level")
+    update_mod.cleanup_old()
 
-    if not MONERO_ADDRESS.match(args.wallet.split(".")[0].split("+")[0]):
-        log.warning("Wallet does not look like a Monero address; the pool may reject it")
-    if args.wallet == DEV_WALLET:
-        log.warning("--wallet is the developer's wallet: all mining goes to the developer")
+    restart_requested = threading.Event()
+    stop = threading.Event()
 
-    percent = args.donate_level
-    if not MIN_PERCENT <= percent <= 100:
-        log.warning("--donate-level %.2f is outside %g-100; clamped", percent, MIN_PERCENT)
+    def on_update_applied() -> None:
+        restart_requested.set()
+        stop.set()
 
-    xmrig = find_xmrig(args.xmrig_path)
-    if xmrig is None:
-        msg = f"XMRig not found ({args.xmrig_path or 'xmrig.exe next to IdleRig or on PATH'})"
+    updater = update_mod.Updater(on_restart=on_update_applied)
+    if args.update:
+        code = run_update_command(updater)
+        if code == 0 and restart_requested.is_set():
+            relaunch()
+        return code
+
+    if args.xmrig_path and find_xmrig(args.xmrig_path) is None:
+        msg = f"XMRig not found at --xmrig-path {args.xmrig_path}"
         log.error(msg)
         parser.exit(1, f"error: {msg}\n")
 
-    user = PoolIdentity(args.pool, args.wallet, args.worker, tls=args.tls)
-    command_prefix = [sys.executable] if xmrig.suffix == ".py" else None  # test fake
-    miner = Miner(xmrig, user, threads=1, api_port=args.xmrig_http_port, log_dir=log_dir,
-                  huge_pages=not args.no_huge_pages, extra_args=args.xmrig_arg,
-                  command_prefix=command_prefix)
-    governor = Governor(miner, spec, idle_after=args.idle_after_min * 60,
-                        away_after=args.away_after_min * 60, debounce=args.state_debounce_sec)
-    rotator = Rotator(miner, user, percent)
+    services = Services(None, None, None, log_dir, updater=updater)
+    app = App(settings, log_dir, services, cli_xmrig_path=args.xmrig_path,
+              lenient_wallet=args.wallet is not None)
+    services.onboarding = Onboarding(app, config)
 
-    initial = governor.observe()
-    miner.threads = spec.resolve(initial)
-    log.info("CPU threads available: %d; spec %s -> %s in state %s",
-             cpu_count(), spec, miner.threads, initial)
-    if not miner.start():
-        log.error("XMRig failed to start; see %s", log_dir / "xmrig_console.log")
+    missing = app.missing()
+    if missing and args.no_web:
+        what = " and ".join({"wallet": "a Monero wallet (--wallet)", "xmrig": "XMRig (--xmrig-path)"}[m]
+                            for m in missing)
+        msg = f"IdleRig needs {what}. Remove --no-web to use the setup page."
+        log.error(msg)
+        parser.exit(1, f"error: {msg}\n")
 
-    rotator.start()
-    governor.start()
+    if not missing:
+        app.activate()
 
-    stop = threading.Event()
-    services = Services(miner, governor, rotator, log_dir)
     web = None
-    token = args.http_token or secrets.token_urlsafe(16)
+    inherited = os.environ.pop(TOKEN_ENV, None)  # set by relaunch() after an update
+    token = args.http_token or inherited or secrets.token_urlsafe(16)
     ui_url = ""
     if not args.no_web:
         try:
             web = WebServer(services, args.http_port, token)
         except OSError as e:
-            log.error("Cannot open web UI port %d (%s). Is another instance running?", args.http_port, e)
+            msg = f"Cannot open web UI port {args.http_port} ({e}). Is IdleRig already running?"
+            log.error(msg)
+            if missing:  # nothing else can be done without the setup page
+                tell(msg, error=True)
+                return 1
         else:
             web.start()
             ui_url = f"{web.url}#token={token}"
             if not args.http_token:
                 log.info("Web UI access: %s", ui_url)
 
+    if missing and ui_url:
+        log.info("Setup needed (%s): %s", ", ".join(missing), web.url)
+        if args.no_browser:
+            tell(f"Setup needed. Open {ui_url}")
+        else:
+            if has_console():
+                tell(f"Setup needed: opening the setup page in your browser ({web.url})")
+            try:
+                webbrowser.open(ui_url)
+            except Exception as e:  # a missing browser must not stop IdleRig
+                log.warning("Could not open the browser: %s", e)
+
+    if settings["update_check"]:
+        # The windowless build has no terminal to print to; there the web UI banner is the notice.
+        updater.check_in_background(
+            lambda info: offer_update_in_terminal(updater, info) if has_console() else None)
+
     tray = None
     if not args.no_tray and ui_url:
         if tray_mod.available():
             tray = tray_mod.Tray(services, ui_url, on_exit=stop.set)
-            miner.on_change = tray.refresh
+            if app.miner:
+                app.miner.on_change = tray.refresh
             threading.Thread(target=tray.run, name="tray", daemon=True).start()
         else:
             log.info("Tray icon disabled (install pystray and Pillow to enable it)")
@@ -260,15 +371,17 @@ def main(argv: Optional[List[str]] = None) -> int:
     try:
         while not stop.wait(5.0):
             if tray:
+                if app.miner and app.miner.on_change is None:  # setup finished meanwhile
+                    app.miner.on_change = tray.refresh
                 tray.refresh()
     finally:
         log.info("Shutting down")
-        rotator.stop()
-        governor.stop()
-        miner.stop()
+        app.stop()
         if web:
             web.stop()
         if tray:
             tray.stop()
         log.info("Bye")
+    if restart_requested.is_set():
+        relaunch(token if web else None)
     return 0

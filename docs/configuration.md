@@ -1,7 +1,31 @@
 # Configuration
 
-IdleRig is configured entirely with command-line options. Usually you put them in a start script
-(see [Start scripts](#start-scripts)). Run `IdleRig.exe --help` for the built-in summary.
+IdleRig can be configured three ways. For each setting the first one that has a value wins:
+
+1. **Command-line options** (below), usually in a [start script](#start-scripts).
+2. **The settings file**, written by the setup page (see [Settings file](#settings-file)).
+3. **Built-in defaults.**
+
+Run `IdleRig --help` for the built-in summary.
+
+## Settings file
+
+The setup page saves your choices in a small JSON file, so a plain start needs no arguments:
+
+| System | Location |
+|---|---|
+| Windows | `%APPDATA%\IdleRig\config.json` |
+| Linux | `$XDG_CONFIG_HOME/idlerig/config.json`, usually `~/.config/idlerig/config.json` |
+
+Use `--config FILE` to read another file. You can edit it by hand while IdleRig is stopped. Keys
+(all optional): `wallet`, `pool`, `worker`, `tls`, `xmrig_path`, `xmrig_args` (a list),
+`no_huge_pages`, `donate_level`, `threads`, `idle_after_min`, `away_after_min`, `state_debounce_sec`,
+`xmrig_http_port`, `update_check`, `autostart`. They mean the same as the options of the same name below.
+A value that is not valid is ignored, with a warning in the log. A broken file is ignored as a whole.
+
+Without a wallet (none on the command line and none in the file) IdleRig starts the setup page instead.
+The same happens when XMRig cannot be found, except with an explicit `--xmrig-path` that is wrong,
+which is an error.
 
 ## Options
 
@@ -9,11 +33,11 @@ IdleRig is configured entirely with command-line options. Usually you put them i
 
 | Option | Default | Description |
 |---|---|---|
-| `-u`, `--wallet ADDRESS` | **required** | Your Monero address. Pool-specific suffixes such as `ADDRESS.paymentid` or `ADDRESS+diff` are passed through. |
+| `-u`, `--wallet ADDRESS` | settings file, else asked on the setup page | Your Monero address. Pool-specific suffixes such as `ADDRESS.paymentid` or `ADDRESS+diff` are passed through. |
 | `-o`, `--pool HOST:PORT` | `pool.supportxmr.com:3333` | Pool to mine on for yourself. |
 | `-p`, `--worker NAME` | computer name | Worker name shown on the pool dashboard (sent as the pool password, the usual convention). |
 | `--tls` | off | Use TLS to connect to the pool (needed for TLS ports such as `:443` on many pools). |
-| `--xmrig-path PATH` | `xmrig.exe` next to IdleRig, then `PATH` | Location of XMRig. Relative paths are resolved against the current directory, then IdleRig's folder, then `PATH`. |
+| `--xmrig-path PATH` | `xmrig` next to IdleRig, then `PATH`, then the copy IdleRig downloaded | Location of XMRig. Relative paths are resolved against the current directory, then IdleRig's folder, then `PATH`. A path given here is never silently replaced by another XMRig. |
 | `--xmrig-arg ARG` | – | Extra argument for XMRig. Repeat for several, e.g. `--xmrig-arg=--cpu-priority=1 --xmrig-arg=--randomx-1gb-pages`. |
 | `--no-huge-pages` | off | Start XMRig with `--no-huge-pages`. Huge pages make RandomX roughly 20–30% faster; disable them only if XMRig fails to start. |
 | `--donate-level PERCENT` | `2` | Dev fee, 1–100. Values outside this range are clamped. See [dev-fee.md](dev-fee.md). |
@@ -35,8 +59,12 @@ IdleRig is configured entirely with command-line options. Usually you put them i
 | `--http-token TOKEN` | random per run | Access token for the web UI/API. When omitted, a random token is generated, written to the log, and included in the tray's **Open web UI** link. |
 | `--no-web` | off | Do not start the web UI (the tray icon needs it, so it is disabled too). |
 | `--no-tray` | off | Do not show the tray icon. |
+| `--no-browser` | off | Do not open the browser by itself when the setup page is needed (the address is printed or logged instead). |
+| `--no-update-check` | off | Do not ask GitHub for a newer IdleRig at start. This is the only network request IdleRig makes besides mining and the XMRig download. |
+| `--update` | | Install the newest release now and restart, without further questions; prints "up to date" otherwise. Only for the downloaded program, not for source or pipx installs. |
+| `--config FILE` | per-user `config.json` | [Settings file](#settings-file) to read and write. |
 | `--xmrig-http-port PORT` | `18080` | Port for XMRig's own API (127.0.0.1). Change it if 18080 is taken or you run two instances. Old name: `--http-port-xmrig`. |
-| `--log-dir DIR` | `logs` next to the exe (or the current directory when run from source) | Where logs are written. |
+| `--log-dir DIR` | Windows: `logs` next to the exe (or the current directory when run from source). Linux: `~/.local/share/idlerig/logs` | Where logs are written. |
 | `-v`, `--verbose` | off | Debug logging. |
 | `--version` | | Print the version and exit. |
 
@@ -82,13 +110,20 @@ Two examples ship with IdleRig:
 Copy one to a `.bat` file (the real `.bat` files are git-ignored), set `WALLET`, and run it.
 IdleRig refuses to start while the wallet is still `YOUR_WALLET`.
 
-## Start with Windows
+## Start at login
 
-1. Press `Win+R`, type `shell:startup`, Enter.
-2. Create a shortcut there to your `run_idlerig_hidden.bat`.
+The easiest way is the *Start IdleRig when I log in* box on the setup page. It writes:
+
+- **Windows:** a value in `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`. No administrator
+  rights needed. Remove it in Task Manager > Startup apps, or by deleting the `IdleRig` value.
+- **Linux:** `~/.config/autostart/idlerig.desktop`.
+
+Or by hand on Windows: press `Win+R`, type `shell:startup`, and put a shortcut to your
+`run_idlerig_hidden.bat` there.
 
 IdleRig needs your interactive session to detect activity. Start it at **logon** (as above), not
-as a service or a "run whether user is logged on or not" scheduled task.
+as a service or a "run whether user is logged on or not" scheduled task. A service runs in a separate
+session where it can neither see your keyboard and mouse nor the lock screen.
 
 ## Running more than one instance
 

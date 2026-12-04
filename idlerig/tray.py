@@ -22,7 +22,10 @@ try:
     import pystray
 
     from idlerig.icon import draw
-except ImportError:  # pragma: no cover - optional dependency
+except Exception:  # pragma: no cover - optional dependency
+    # Not only ImportError: on a Linux box without a display or AppIndicator, pystray
+    # raises other errors while choosing its backend. The tray is optional, so any failure
+    # just means "no tray icon".
     pystray = None
 
 
@@ -46,12 +49,14 @@ class Tray:
 
     def _key(self) -> str:
         m = self.services.miner
-        if not m.is_running() or m.paused:
+        if m is None or not m.is_running() or m.paused:
             return "off"
         return "dev" if self.services.rotator.owner == "dev" else "user"
 
     def status_text(self) -> str:
         m = self.services.miner
+        if m is None:
+            return "Setup needed - open the web UI"
         state = self.services.governor.state or "starting"
         key = self._key()
         if key == "off":
@@ -63,7 +68,8 @@ class Tray:
 
     def _hashrate(self):
         from idlerig.xmrig import summary_hashrate
-        return summary_hashrate(self.services.miner.summary())
+        m = self.services.miner
+        return summary_hashrate(m.summary()) if m else None
 
     def refresh(self) -> None:
         """Update icon, tooltip and menu; safe to call from any thread."""
@@ -76,25 +82,30 @@ class Tray:
 
     def run(self) -> None:
         """Blocks; run in its own thread."""
-        m = self.services.miner
-
         def in_background(fn):
             return lambda: threading.Thread(target=fn, daemon=True).start()
+
+        def miner():
+            return self.services.miner  # None until the setup wizard has finished
 
         menu = pystray.Menu(
             pystray.MenuItem(lambda _: self.status_text(), None, enabled=False),
             pystray.Menu.SEPARATOR,
             pystray.MenuItem("Open web UI", lambda: webbrowser.open(self.ui_url), default=True),
-            pystray.MenuItem("Start mining", in_background(lambda: m.start(source="tray")),
-                             visible=lambda _: not m.is_running()),
-            pystray.MenuItem("Stop mining", in_background(lambda: m.stop(source="tray")),
-                             visible=lambda _: m.is_running()),
+            pystray.MenuItem("Start mining", in_background(lambda: miner().start(source="tray")),
+                             visible=lambda _: miner() is not None and not miner().is_running()),
+            pystray.MenuItem("Stop mining", in_background(lambda: miner().stop(source="tray")),
+                             visible=lambda _: miner() is not None and miner().is_running()),
             pystray.Menu.SEPARATOR,
             pystray.MenuItem(f"Exit {__app_name__}", self._exit),
         )
-        self.icon = pystray.Icon("idlerig", self._images[self._key()], __app_name__, menu)
-        self.refresh()
-        self.icon.run()
+        try:
+            self.icon = pystray.Icon("idlerig", self._images[self._key()], __app_name__, menu)
+            self.refresh()
+            self.icon.run()
+        except Exception as e:  # e.g. no X display or no tray host on Linux; IdleRig works without it
+            log.warning("Tray icon unavailable (%s); continuing without it", e)
+            self.icon = None
 
     def _exit(self) -> None:
         log.info("Exit requested from the tray")
