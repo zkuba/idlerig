@@ -1,4 +1,4 @@
-"""Download and verify XMRig (standard library only).
+﻿"""Download and verify XMRig (standard library only).
 
 The newest XMRig release is looked up on GitHub, the archive for this platform
 is downloaded, and its SHA-256 is checked against the ``SHA256SUMS`` file of the
@@ -60,6 +60,12 @@ class Release:
     digest: Optional[str] = None  # sha256 reported by the GitHub API, when present
 
 
+def _platform() -> str:
+    # One place to ask, so tests can pretend to be another OS without touching the global
+    # sys.platform (which would make e.g. ssl call Windows-only functions).
+    return sys.platform
+
+
 def blocked_message(folder: Path, error: Optional[OSError]) -> str:
     """Explain the most likely reason a verified download cannot be used.
 
@@ -68,7 +74,7 @@ def blocked_message(folder: Path, error: Optional[OSError]) -> str:
     "[Errno 22] Invalid argument" (WinError 225), which means nothing to a user.
     """
     detail = f" ({error})" if error else ""
-    if sys.platform == "win32":
+    if _platform() == "win32":
         return (f"Windows Security blocked or removed the downloaded XMRig{detail}. It flags miners as "
                 f"'potentially unwanted'. This is the genuine XMRig, verified by SHA-256, but you have to allow it: "
                 f"add the folder {folder} to the exclusions (Windows Security > Virus & threat protection > "
@@ -78,16 +84,16 @@ def blocked_message(folder: Path, error: Optional[OSError]) -> str:
 
 
 def exe_name() -> str:
-    return "xmrig.exe" if sys.platform == "win32" else "xmrig"
+    return "xmrig.exe" if _platform() == "win32" else "xmrig"
 
 
 def asset_candidates(version: str) -> List[str]:
     """Archive names for this platform, best first (XMRig renamed them in 6.27)."""
-    if sys.platform == "win32":
+    if _platform() == "win32":
         return [f"xmrig-{version}-windows-x64.zip", f"xmrig-{version}-msvc-win64.zip"]
-    if sys.platform.startswith("linux"):
+    if _platform().startswith("linux"):
         return [f"xmrig-{version}-linux-static-x64.tar.gz"]
-    raise FetchError(f"Automatic XMRig download is not available for {sys.platform}")
+    raise FetchError(f"Automatic XMRig download is not available for {_platform()}")
 
 
 def _check_url(url: str) -> str:
@@ -282,7 +288,7 @@ def install(progress: Optional[ProgressFn] = None, root: Optional[Path] = None,
         exe = _find_exe(staging)
         if exe is None:
             raise FetchError(f"{exe_name()} was not found in the archive")
-        if sys.platform != "win32":
+        if _platform() != "win32":
             exe.chmod(exe.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
         if final.exists():
             shutil.rmtree(final, ignore_errors=True)

@@ -1,4 +1,4 @@
-import hashlib
+﻿import hashlib
 import io
 import json
 import tarfile
@@ -31,7 +31,7 @@ def make_tar(members):
 
 @pytest.fixture
 def platform_win(monkeypatch):
-    monkeypatch.setattr(fetch.sys, "platform", "win32")
+    monkeypatch.setattr(fetch, "_platform", lambda: "win32")
 
 
 class Release:
@@ -163,7 +163,7 @@ def test_path_traversal_is_rejected(platform_win, release, tmp_path):
 
 
 def test_linux_tarball_gets_executable_bit(monkeypatch, release, tmp_path):
-    monkeypatch.setattr(fetch.sys, "platform", "linux")
+    monkeypatch.setattr(fetch, "_platform", lambda: "linux")
     r = release(make_tar({"xmrig-9.9.9/xmrig": b"\x7fELF"}), name="xmrig-9.9.9-linux-static-x64.tar.gz")
     exe = fetch.install(None, tmp_path, r.api)
     assert exe.name == "xmrig" and exe.read_bytes() == b"\x7fELF"
@@ -172,7 +172,7 @@ def test_linux_tarball_gets_executable_bit(monkeypatch, release, tmp_path):
 
 
 def test_tar_with_symlink_is_rejected(monkeypatch, tmp_path):
-    monkeypatch.setattr(fetch.sys, "platform", "linux")
+    monkeypatch.setattr(fetch, "_platform", lambda: "linux")
     buf = io.BytesIO()
     with tarfile.open(fileobj=buf, mode="w:gz") as t:
         link = tarfile.TarInfo("x/link")
