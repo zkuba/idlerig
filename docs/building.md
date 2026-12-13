@@ -101,10 +101,11 @@ release.
 1. Bump `__version__` in `idlerig/__init__.py` (the only place the version lives).
 2. Add a section to `CHANGELOG.md` and merge to `main`.
 3. Push the tag `vX.Y.Z`. [`.github/workflows/build.yml`](../.github/workflows/build.yml) then runs the
-   tests on Windows and Linux, builds both binaries, attests their build provenance, merges the
-   checksums and creates a **draft** release.
+   tests on Windows and Linux, builds both binaries (and the Windows zip with the start scripts),
+   attests their build provenance, merges the checksums and creates a **draft** release.
 4. Download the artifacts from the draft and try them. Publish the draft when they work.
-   Attach the `.bat.example` files by hand if you want them on the release page.
+   Releases are immutable on this repository: once published, files can no longer be added or
+   replaced, so check the asset list first.
 
 Until step 4 nothing is public, and users' IdleRig does not see the new version.
 

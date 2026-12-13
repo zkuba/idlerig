@@ -1,6 +1,25 @@
 # Changelog
 
-## 0.4.0 (unreleased)
+## 0.4.1 (unreleased)
+
+### Added
+
+- **Windows zip** `IdleRig-<version>-win-x64.zip`: `IdleRig.exe`, ready `run_idlerig.bat` and
+  `run_idlerig_hidden.bat`, and a short `README.txt`. The plain `.exe` is still published (the
+  self-update uses it). The scripts work with an empty wallet: the setup page asks for it.
+- **Copy diagnostics** at the bottom of the web UI: version, system, idle-detection backend, miner state and
+  the last log lines, with the wallet address and the access token hidden. Issue templates ask for it.
+- The update check now repeats every 6 hours while IdleRig runs. Before, it looked only once at start, so
+  a long-running IdleRig never heard about a later release.
+
+### Fixed
+
+- A start script whose `--xmrig-path` does not exist (for example on a first run) no longer ends IdleRig
+  silently: it opens the setup page, which offers to download XMRig, and uses that copy from then on.
+- Killing only the launcher process of the Windows/Linux binary (Task Manager, `kill -9`) left IdleRig and
+  XMRig running. IdleRig now notices that its launcher is gone and shuts down, stopping XMRig too.
+
+## 0.4.0 (2026-12-04)
 
 IdleRig now runs on **Linux** and sets itself up: download, run, paste your wallet in the browser.
 

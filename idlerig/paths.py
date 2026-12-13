@@ -41,12 +41,22 @@ def find_xmrig(explicit: Optional[str]) -> Optional[Path]:
 
 
 def locate_xmrig(cli_path: Optional[str], configured: Optional[str]) -> Optional[Path]:
-    """``--xmrig-path`` is strict: if it is wrong the answer is None, with no silent
-    fallback. A stale path from the config file is only a hint and falls through."""
+    """``--xmrig-path`` does not silently pick another XMRig from next to IdleRig or from
+    PATH, but a copy that IdleRig downloaded itself is accepted: a start script with a
+    path that does not exist yet (the usual first run) then works from the second start
+    on. If there is none either, the answer is None and the setup page offers the download.
+    A stale path from the config file is only a hint and falls through."""
     if cli_path:
-        return find_xmrig(cli_path)
+        return find_xmrig(cli_path) or installed_xmrig()
     if configured:
         found = find_xmrig(configured)
         if found:
             return found
     return find_xmrig(None)
+
+
+def explicit_path_problem(cli_path: Optional[str]) -> Optional[str]:
+    """A note for the log when ``--xmrig-path`` points nowhere and no downloaded copy exists."""
+    if cli_path and locate_xmrig(cli_path, None) is None:
+        return f"XMRig not found at --xmrig-path {cli_path}"
+    return None

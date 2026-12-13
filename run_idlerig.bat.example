@@ -4,14 +4,22 @@ REM  IdleRig start script. This window stays open while IdleRig runs;
 REM  closing it does NOT stop IdleRig - use the tray icon (Exit) for that.
 REM  Live log: tray icon -> Open web UI, or logs\idlerig.log
 REM
-REM  1. Copy this file to run_idlerig.bat
-REM  2. Put your own wallet address in WALLET below
-REM  3. Put xmrig.exe next to IdleRig.exe (or set XMRIG to its full path)
+REM  You do not need this script: IdleRig.exe alone opens a setup page and
+REM  remembers your settings. Use it to start with fixed settings; whatever
+REM  is set here overrides the saved ones.
+REM
+REM  1. Copy this file to run_idlerig.bat (the Windows zip already has it)
+REM  2. Optional: put your Monero address in WALLET. Left empty, IdleRig opens
+REM     the setup page and asks for it.
+REM  3. The program must be named IdleRig.exe and sit next to this file
+REM     (rename IdleRig-<version>-win-x64.exe if you downloaded only that).
+REM  4. XMRig: leave XMRIG empty and the setup page downloads it for you, or put
+REM     xmrig.exe next to IdleRig.exe, or set XMRIG to its full path.
 REM  Docs: docs\configuration.md
 REM =====================================================================
 
-REM Your Monero wallet address (IdleRig refuses to start with the placeholder)
-set WALLET=YOUR_WALLET
+REM Your Monero wallet address. Empty = ask on the setup page.
+set WALLET=
 
 REM Pool host:port. Add --tls below if the port expects TLS (e.g. 443).
 set POOL=pool.supportxmr.com:3333
@@ -36,13 +44,17 @@ REM Web UI (http://127.0.0.1:%HTTP_PORT%/). Leave HTTP_TOKEN empty for a random 
 set HTTP_PORT=5515
 set HTTP_TOKEN=
 
-set XMRIG=xmrig.exe
+REM Full path to xmrig.exe, or empty to find/download it automatically
+set XMRIG=
 
+set WALLET_ARG=
+if not "%WALLET%"=="" set WALLET_ARG=--wallet %WALLET%
 set TOKEN_ARG=
 if not "%HTTP_TOKEN%"=="" set TOKEN_ARG=--http-token %HTTP_TOKEN%
+set XMRIG_ARG=
+if not "%XMRIG%"=="" set XMRIG_ARG=--xmrig-path "%XMRIG%"
 
-"%~dp0IdleRig.exe" ^
-  --wallet %WALLET% ^
+"%~dp0IdleRig.exe" %WALLET_ARG% ^
   --pool %POOL% ^
   --worker %WORKER% ^
   --threads %THREADS% ^
@@ -50,5 +62,4 @@ if not "%HTTP_TOKEN%"=="" set TOKEN_ARG=--http-token %HTTP_TOKEN%
   --away-after-min %AWAY_AFTER_MIN% ^
   --state-debounce-sec %DEBOUNCE_SEC% ^
   --donate-level %DONATE% ^
-  --xmrig-path %XMRIG% ^
-  --http-port %HTTP_PORT% %TOKEN_ARG%
+  --http-port %HTTP_PORT% %TOKEN_ARG% %XMRIG_ARG%

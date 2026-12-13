@@ -284,6 +284,11 @@
     </section>
   </div>
   <p class="muted" style="text-align:center;margin-top:16px">Shares mined during the dev slice support IdleRig development. See docs/dev-fee.md.</p>
+  <p class="muted" style="text-align:center;margin-top:4px">
+    Something wrong? <button id="btn-diag" class="ghost" type="button">Copy diagnostics</button>
+    and paste it into a <a href="https://github.com/zkuba/idlerig/issues/new/choose" target="_blank" rel="noopener">GitHub issue</a>.
+    Your wallet address and the access token are hidden in it.
+  </p>
 </main>
 <div id="toast" role="status"></div>
 
@@ -615,6 +620,16 @@ async function download(path, name) {
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   } catch (e) { toast("Download failed: " + e.message); }
 }
+$("btn-diag").onclick = async () => {
+  try {
+    const text = (await api("/api/diagnostics")).text;
+    try { await navigator.clipboard.writeText(text); toast("Diagnostics copied"); }
+    catch (_) {  // clipboard blocked: show it so it can be copied by hand
+      $("log").textContent = text; $("log-follow").checked = false;
+      toast("Could not use the clipboard; the text is in the log box");
+    }
+  } catch (e) { toast("Diagnostics failed: " + e.message); }
+};
 $("dl-app").onclick = () => download("/api/download/app", "idlerig.log");
 $("dl-xmrig").onclick = () => download("/api/download/xmrig", "xmrig.log");
 
