@@ -25,6 +25,7 @@ import os
 import stat
 import sys
 import threading
+import time
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable, Dict, Optional, Tuple
@@ -38,6 +39,7 @@ log = logging.getLogger(__name__)
 LATEST_API = "https://api.github.com/repos/zkuba/idlerig/releases/latest"
 RELEASES_PAGE = "https://github.com/zkuba/idlerig/releases/latest"
 API_ENV = "IDLERIG_UPDATE_API"  # test hook; only honoured for loopback addresses
+RECHECK_SECONDS = 6 * 3600       # how often a long-running IdleRig looks for a newer release
 
 
 def api_url() -> str:
@@ -192,11 +194,21 @@ class Updater:
             log.info("IdleRig %s is available (running %s): %s", found.version, self.current, found.page)
         return found
 
-    def check_in_background(self, callback: Optional[Callable[[UpdateInfo], None]] = None) -> None:
+    def check_in_background(self, callback: Optional[Callable[[UpdateInfo], None]] = None,
+                            every: float = RECHECK_SECONDS) -> None:
+        """Check now and then every ``every`` seconds until an update has been found.
+
+        IdleRig typically runs for weeks in the tray, so a check only at start would never
+        tell it about a release made later. ``callback`` is called once, for the first find.
+        """
         def run() -> None:
-            found = self.check_now()
-            if found and callback:
-                callback(found)
+            while True:
+                found = self.check_now()
+                if found:
+                    if callback:
+                        callback(found)
+                    return
+                time.sleep(every)
         threading.Thread(target=run, name="update-check", daemon=True).start()
 
     # -- apply ---------------------------------------------------------------------------

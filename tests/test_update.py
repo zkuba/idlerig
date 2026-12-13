@@ -148,6 +148,17 @@ def test_install_that_cannot_update_itself(serve):
     assert not ok and "cannot update itself" in msg
 
 
+def test_background_check_repeats_until_an_update_appears(serve):
+    s = serve("v0.3.0", b"x")
+    up = Updater(s.api, "0.3.0", target=None)
+    found = threading.Event()
+    up.check_in_background(lambda info: found.set(), every=0.05)
+    assert not found.wait(0.3)            # nothing newer yet: keeps looking
+    s.tag = "v0.4.1"                      # a release appears while IdleRig is running
+    assert found.wait(5)
+    assert up.snapshot()["available"] and up.snapshot()["version"] == "0.4.1"
+
+
 def test_unreachable_server_is_silent(tmp_path):
     up = Updater("http://127.0.0.1:9/none", "0.3.0")
     assert up.check_now() is None and up.snapshot()["available"] is False

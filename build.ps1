@@ -1,6 +1,7 @@
 <#
 .SYNOPSIS
-    Builds dist\IdleRig-<version>-win-x64.exe (single file, no console window) with Nuitka.
+    Builds dist\IdleRig-<version>-win-x64.exe (single file, no console window) with Nuitka,
+    plus dist\IdleRig-<version>-win-x64.zip (the exe with start scripts) and SHA256SUMS.
 
 .EXAMPLE
     .\build.ps1
@@ -68,8 +69,26 @@ if ($PfxPath) {
     if ($LASTEXITCODE -ne 0) { throw "Signing failed." }
 }
 
-$hash = (Get-FileHash $exe -Algorithm SHA256).Hash
+# The zip for people who want start scripts: IdleRig.exe + the two .bat files + README.txt.
+# The plain .exe above stays a separate asset because the self-update downloads exactly that.
+$zipName = "IdleRig-$version-win-x64.zip"
+$stage = Join-Path $OutDir "zip-stage"
+if (Test-Path $stage) { Remove-Item $stage -Recurse -Force }
+New-Item -ItemType Directory -Force $stage | Out-Null
+Copy-Item $exe (Join-Path $stage "IdleRig.exe")
+Copy-Item "run_idlerig.bat.example" (Join-Path $stage "run_idlerig.bat")
+Copy-Item "run_idlerig_hidden.bat.example" (Join-Path $stage "run_idlerig_hidden.bat")
+Copy-Item "packaging\windows\README.txt" (Join-Path $stage "README.txt")
+$zip = Join-Path $OutDir $zipName
+if (Test-Path $zip) { Remove-Item $zip -Force }
+Compress-Archive -Path (Join-Path $stage "*") -DestinationPath $zip
+Remove-Item $stage -Recurse -Force
+
 # "<hash> *<file>" is sha256sum's binary-mode format, the same as XMRig's SHA256SUMS.
-"$($hash.ToLower()) *$exeName" | Set-Content -Encoding ascii (Join-Path $OutDir "SHA256SUMS")
+$sums = foreach ($f in @($exe, $zip)) {
+    "$((Get-FileHash $f -Algorithm SHA256).Hash.ToLower()) *$(Split-Path $f -Leaf)"
+}
+$sums | Set-Content -Encoding ascii (Join-Path $OutDir "SHA256SUMS")
 Write-Host "Done: $exe"
-Write-Host "SHA256: $hash"
+Write-Host "      $zip"
+$sums | ForEach-Object { Write-Host "SHA256: $_" }

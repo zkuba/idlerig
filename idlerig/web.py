@@ -10,6 +10,7 @@ Endpoints:
 
 * ``GET  /``                     the UI (token is passed in the URL fragment)
 * ``GET  /api/status``           miner, activity and dev-fee state
+* ``GET  /api/diagnostics``      {"text": ...} for bug reports (wallet and token hidden)
 * ``GET  /api/logs?since=N``     new lines of idlerig.log after byte offset N
 * ``GET  /api/download/app``     idlerig.log
 * ``GET  /api/download/xmrig``   xmrig.log
@@ -39,7 +40,7 @@ from pathlib import Path
 from typing import Any, Dict, Optional, Tuple
 from urllib.parse import parse_qs, urlparse
 
-from idlerig import __version__
+from idlerig import __version__, diagnostics
 from idlerig.governor import Governor
 from idlerig.rotator import Rotator
 from idlerig.threads import ThreadSpec, cpu_count
@@ -263,6 +264,9 @@ class _Handler(BaseHTTPRequestHandler):
             return
         if url.path == "/api/status":
             return self._json(200, services.status())
+        if url.path == "/api/diagnostics":
+            return self._json(200, {"text": diagnostics.build(
+                services.status(), services.log_dir, secrets=[self.server.token])})
         if url.path == "/api/logs":
             try:
                 since = int((query.get("since") or ["-1"])[0])

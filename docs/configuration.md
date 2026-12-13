@@ -100,15 +100,22 @@ Rules of thumb:
 
 ## Start scripts
 
-Two examples ship with IdleRig:
+You do not need a start script: `IdleRig.exe` alone opens the setup page and remembers what
+you chose. Scripts are for fixed settings. The Windows zip (`IdleRig-<version>-win-x64.zip`) contains
+two ready ones next to `IdleRig.exe`; the repository has the same files as examples:
 
 | File | Behaviour |
 |---|---|
-| `run_idlerig.bat.example` | A command window stays open while IdleRig runs. |
-| `run_idlerig_hidden.bat.example` | Starts IdleRig in the background with no window; control it from the tray. |
+| `run_idlerig.bat` (`.bat.example`) | A command window stays open while IdleRig runs. |
+| `run_idlerig_hidden.bat` (`.bat.example`) | Starts IdleRig in the background with no window; control it from the tray. |
 
-Copy one to a `.bat` file (the real `.bat` files are git-ignored), set `WALLET`, and run it.
-IdleRig refuses to start while the wallet is still `YOUR_WALLET`.
+With `WALLET` left empty the setup page asks for it. If `xmrig.exe` is not next to IdleRig the setup
+page offers to download it. Settings in a script override the saved ones. A wallet that is still the
+placeholder `YOUR_WALLET` is refused. When you build from the repository, copy an example to a `.bat`
+file (the real `.bat` files are git-ignored) and make sure the program is called `IdleRig.exe`.
+
+Since 0.4.1 an `--xmrig-path` that points at a file that does not exist (yet) no longer stops IdleRig:
+it opens the setup page, and after the download uses the copy it fetched.
 
 ## Start at login
 

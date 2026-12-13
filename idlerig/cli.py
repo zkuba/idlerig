@@ -23,7 +23,8 @@ from idlerig.app import App
 from idlerig.config import (DEFAULT_POOL, DEFAULT_THREADS, DEFAULTS, MONERO_ADDRESS,  # noqa: F401
                             PLACEHOLDER_WALLETS, Config, data_dir, merge)
 from idlerig.onboarding import Onboarding
-from idlerig.paths import app_dir, find_xmrig  # noqa: F401  (re-exported)
+from idlerig.lifetime import watch_launcher
+from idlerig.paths import app_dir, explicit_path_problem, find_xmrig  # noqa: F401  (re-exported)
 from idlerig.rotator import DEFAULT_PERCENT, MIN_PERCENT
 from idlerig.threads import ThreadSpec
 from idlerig.web import Services, WebServer
@@ -291,10 +292,13 @@ def main(argv: Optional[List[str]] = None) -> int:
             relaunch()
         return code
 
-    if args.xmrig_path and find_xmrig(args.xmrig_path) is None:
-        msg = f"XMRig not found at --xmrig-path {args.xmrig_path}"
-        log.error(msg)
-        parser.exit(1, f"error: {msg}\n")
+    xmrig_note = explicit_path_problem(args.xmrig_path)
+    if xmrig_note:
+        # Not fatal any more: the setup page offers to download XMRig (an exe without a
+        # console would otherwise just vanish). Without a web UI there is nobody to ask.
+        log.warning(xmrig_note)
+        if args.no_web:
+            parser.exit(1, f"error: {xmrig_note}\n")
 
     services = Services(None, None, None, log_dir, updater=updater)
     app = App(settings, log_dir, services, cli_xmrig_path=args.xmrig_path,
@@ -337,7 +341,8 @@ def main(argv: Optional[List[str]] = None) -> int:
             tell(f"Setup needed. Open {ui_url}")
         else:
             if has_console():
-                tell(f"Setup needed: opening the setup page in your browser ({web.url})")
+                why = f"{xmrig_note}. " if xmrig_note else ""
+                tell(f"{why}Setup needed: opening the setup page in your browser ({web.url})")
             try:
                 webbrowser.open(ui_url)
             except Exception as e:  # a missing browser must not stop IdleRig
@@ -361,6 +366,8 @@ def main(argv: Optional[List[str]] = None) -> int:
     def on_signal(signum, _frame):
         log.info("Signal %s received", signum)
         stop.set()
+
+    watch_launcher(stop.set)  # onefile build: follow the launcher process out
 
     signal.signal(signal.SIGINT, on_signal)
     if hasattr(signal, "SIGTERM"):

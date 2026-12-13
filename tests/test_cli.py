@@ -103,12 +103,19 @@ def test_main_without_wallet_and_without_web_explains_what_is_missing(tmp_path, 
     assert "wallet" in err and "XMRig" in err and "--no-web" in err
 
 
-def test_main_rejects_a_wrong_explicit_xmrig_path(tmp_path, capsys):
+def test_main_with_a_wrong_explicit_xmrig_path_and_no_web_still_fails(tmp_path, capsys, monkeypatch):
+    monkeypatch.setattr(paths, "installed_xmrig", lambda: None)
     with pytest.raises(SystemExit) as e:
-        cli.main(["--xmrig-path", str(tmp_path / "nope.exe"), "--config", str(tmp_path / "c.json"),
+        cli.main(["--xmrig-path", str(tmp_path / "nope.exe"), "--no-web", "--config", str(tmp_path / "c.json"),
                   "--log-dir", str(tmp_path / "logs"), "--no-update-check"])
     assert e.value.code == 1
     assert "XMRig not found" in capsys.readouterr().err
+
+
+def test_wrong_explicit_xmrig_path_is_a_note_not_a_crash(tmp_path, monkeypatch):
+    monkeypatch.setattr(paths, "installed_xmrig", lambda: None)
+    assert "XMRig not found at --xmrig-path" in paths.explicit_path_problem(str(tmp_path / "nope.exe"))
+    assert paths.explicit_path_problem(None) is None
 
 
 def test_monero_address_pattern():
@@ -125,12 +132,23 @@ def test_find_xmrig(tmp_path, monkeypatch):
     assert paths.find_xmrig(None) == exe
 
 
-def test_explicit_xmrig_path_never_falls_back(tmp_path, monkeypatch):
+def test_explicit_xmrig_path_does_not_fall_back_to_other_copies(tmp_path, monkeypatch):
     other = tmp_path / "xmrig.exe"
     other.write_bytes(b"")
     monkeypatch.setattr(paths, "app_dir", lambda: tmp_path)
-    assert paths.locate_xmrig(str(tmp_path / "nope.exe"), None) is None          # strict
+    monkeypatch.setattr(paths, "installed_xmrig", lambda: None)
+    assert paths.locate_xmrig(str(tmp_path / "nope.exe"), None) is None          # no guessing
     assert paths.locate_xmrig(None, str(tmp_path / "stale.exe")) == other         # config is a hint
+
+
+def test_explicit_path_that_does_not_exist_yet_uses_the_downloaded_copy(tmp_path, monkeypatch):
+    dl = tmp_path / "dl" / "xmrig.exe"
+    dl.parent.mkdir()
+    dl.write_bytes(b"")
+    monkeypatch.setattr(paths, "app_dir", lambda: tmp_path / "empty")
+    monkeypatch.setattr(paths, "installed_xmrig", lambda: dl)
+    assert paths.locate_xmrig(str(tmp_path / "xmrig.exe"), None) == dl
+    assert paths.explicit_path_problem(str(tmp_path / "xmrig.exe")) is None
 
 
 def test_downloaded_xmrig_is_found_last(tmp_path, monkeypatch):
